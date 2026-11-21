@@ -1,58 +1,13 @@
 import json
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime
 
-from tests.fakes import InMemoryArchive, fixture
+from tests.fakes import ADULT, InMemoryArchive, calendar, day, fixture, store_snapshot
 from usj_ticket_prices.data_file import build_data_file
 
-ADULT, CHILD, SENIOR = 30831, 30832, 30833
+CHILD, SENIOR = 30832, 30833
 HIDDEN_ADULT = 30834  # Not shown in the store, but also labelled Adult.
 # Not shown in the store, labelled Child, but carrying the Adult type code.
 HIDDEN_CHILD_CODED_ADULT = 30835
-
-
-def day(visit_date: str, skus: dict, *, status: object = 1) -> dict:
-    """One Visit Date of a price calendar, shaped as the store returns it.
-
-    `skus` maps an SKU id to its price, or to the fields that differ from a
-    purchasable SKU.
-    """
-    entries = {}
-    for sku_id, fields in skus.items():
-        if not isinstance(fields, dict):
-            fields = {"price": fields}
-        entries[str(sku_id)] = {
-            "date": visit_date,
-            "use_at": f"{visit_date} 00:00:00",
-            "end_at": None,
-            "session_id": "",
-            "status": 1,
-            "min_num": 0,
-            "sort": 0,
-            "max_num": 4,
-            **fields,
-        }
-    prices = [entry["price"] for entry in entries.values()]
-    price = prices[0] if prices else 0
-    return {"date": visit_date, "price": price, "status": status, "sku": entries}
-
-
-def calendar(*days: dict) -> bytes:
-    data = {"ticket_type": 1, "ticket_sell_deadline": "", "prices": list(days)}
-    return json.dumps({"status": 1, "msg": "", "data": data}).encode()
-
-
-def store_snapshot(
-    archive: InMemoryArchive,
-    snapshot_date: str,
-    price_calendar: bytes,
-    *,
-    sku_list: bytes | None = None,
-) -> None:
-    """Store the 1 Day Studio Pass responses of one Snapshot, fetched at 04:00 Japan time."""
-    day_ = date.fromisoformat(snapshot_date)
-    fetched_at = datetime.combine(day_, time(19, 0, 7), UTC) - timedelta(days=1)
-    archive.write(day_, "sku-list/139.json", sku_list or fixture("sku-list-139.json"), fetched_at)
-    archive.write(day_, "price-calendar/139.json", price_calendar, fetched_at)
 
 
 def built(archive: InMemoryArchive) -> dict:

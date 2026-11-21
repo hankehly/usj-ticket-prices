@@ -1,0 +1,38 @@
+{
+  "name": "usj-ticket-prices-page",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "The page: four graphs of the 1 Day Studio Pass Adult price, built to static files",
+  "scripts": {
+    "dev": "vite",
+    "dev:real": "vite --mode real",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "preview:real": "vite preview --mode real",
+    "data:download": "sh scripts/download-data.sh",
+    "typecheck": "tsc -b",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@astryxdesign/core": "0.7.17",
+    "@astryxdesign/theme-neutral": "0.7.17",
+    "@astryxdesign/vega": "0.7.17-canary.g4493a3c",
+    "@stylexjs/stylex": "^0.19.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "vega": "^6.4.0",
+    "vega-lite": "^6.5.0",
+    "vega-tooltip": "^1.1.0",
+    "vega-util": "^2.1.3"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "typescript": "~7.0.2",
+    "vite": "^8.3.8",
+    "vitest": "^5.1.1"
+  }
+}
