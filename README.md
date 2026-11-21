@@ -1,6 +1,6 @@
 # USJ Ticket Prices
 
-Tracks the published prices of Universal Studios Japan tickets over time. Once a day it takes a Snapshot of the price calendars on the official English web ticket store (usjticketing.com) and stores every response untouched, so that price changes the store itself doesn't show can be charted. After each Snapshot it rebuilds one data file, which is all the public page will read.
+Tracks the published prices of Universal Studios Japan tickets over time. Once a day it takes a Snapshot of the price calendars on the official English web ticket store (usjticketing.com) and stores every response untouched, so that price changes the store itself doesn't show can be charted. After each Snapshot it rebuilds one data file, which is all the page reads. The page draws four graphs from it. For now the page runs only on your own computer; it has no public address yet.
 
 This project is not affiliated with Universal Studios Japan or the store's operator.
 
@@ -12,6 +12,7 @@ This project is not affiliated with Universal Studios Japan or the store's opera
 | `docs/adr/` | Decisions that would be hard to reverse, and why they were made |
 | `src/usj_ticket_prices/` | The Snapshot code and the data file build, which run as AWS Lambda functions |
 | `infra/` | The AWS resources, defined with AWS CDK in Python |
+| `page/` | The page: a React app in TypeScript, built to static files. There is no backend |
 | `tests/` | Tests, which use saved store responses and never touch the network |
 
 Planned work is tracked in GitHub Issues.
@@ -19,15 +20,92 @@ Planned work is tracked in GitHub Issues.
 ## Requirements
 
 - [uv](https://docs.astral.sh/uv/), which installs Python 3.13 and the Python dependencies
-- Node.js 20 or later, which runs the AWS CDK command
-- AWS credentials for the target account, for deploying only
+- Node.js 22.12 or later, which runs the AWS CDK command and builds the page
+- AWS credentials for the target account, for deploying and for downloading the real data file only
 
 ## Running the tests
 
 ```bash
+# The Snapshot code, the data file build and the AWS resources
 uv sync
 uv run pytest
+
+# The page
+cd page
+npm install
+npm test
 ```
+
+## Running the page on this computer
+
+Everything here stays on your computer. Nothing is uploaded and no public address is created.
+
+```bash
+cd page
+npm install   # once
+npm run dev   # serves the page at http://localhost:5173 with the sample data
+```
+
+The page reads a file named `data.json` from its own address. On your computer, that request is answered from one of two local files:
+
+| Data | Where it comes from | Needs AWS credentials | What it is for |
+| --- | --- | --- | --- |
+| Sample | `page/sample-data.json`, a made-up data file committed to this repo | No | Seeing every graph filled, plus a Not Listed gap and an Unavailable date |
+| Real | `page/real-data.json`, a copy of the current data file. It is gitignored | Yes | Seeing the page as visitors would see it today |
+
+| Command, run in `page/` | What it does |
+| --- | --- |
+| `npm run dev` | Serves the page with the sample data, reloading as you edit |
+| `npm run data:download` | Downloads the current data file from the private site bucket to `page/real-data.json` |
+| `npm run dev:real` | Serves the page with the downloaded real data |
+| `npm run build` | Builds the static files into `page/dist/`. These are the files that will later be uploaded. The data file is not among them |
+| `npm run preview` | Serves the built files at http://localhost:4173 with the sample data |
+| `npm run preview:real` | Serves the built files with the downloaded real data |
+
+`npm run data:download` uses the AWS CLI and whichever credentials it finds, for example `AWS_PROFILE=<profile> npm run data:download`. It finds the bucket through the stack's `SiteBucketName` output, so the stack must have been deployed since that output was added.
+
+### What the page shows
+
+Four graphs of the 1 Day Studio Pass price for an Adult, in English or Japanese. The language follows the browser and the visitor can switch.
+
+| Graph | What it draws |
+| --- | --- |
+| Upcoming prices | The price of each Visit Date in the latest Snapshot. A date with no price, which nearly always means Not Listed, is a gap in the line |
+| Price by day of the week | A box plot of Final Prices for each day of the week |
+| Change by Lead Time | The average difference from the Opening Price, from the longest Lead Time on the left to one day on the right |
+| History of one Visit Date | The price of one Visit Date in each Snapshot. A date picker offers every Visit Date ever observed |
+
+The Change by Lead Time graph starts empty and takes about two months to fill:
+
+| The data file's `change_by_lead_time` | What the page shows |
+| --- | --- |
+| Empty | A note that the graph takes about two months to fill, and no graph |
+| At least 1 Lead Time between the longest and 1 day has no figure | The graph, with the same note above it and a gap in the line over the missing Lead Times |
+| Every Lead Time from the longest down to 1 day has a figure | The graph alone |
+
+The date picker of the History graph opens on the first of these that exists:
+
+| Order | Visit Date it opens on |
+| --- | --- |
+| 1 | The nearest observed Visit Date on or after today in Japan |
+| 2 | The nearest observed Visit Date on or after the latest Snapshot's date. This applies when every Visit Date has passed, as with the sample data |
+| 3 | The last Visit Date observed |
+
+The page always shows the time of the latest Snapshot, its source, and that it is not affiliated with Universal Studios Japan. It uses no logos, images or text from the store, and it never says "sold out", because the data can't establish that.
+
+### The sample data file
+
+`page/sample-data.json` is the real build run over a made-up history in `tests/sample_data.py`, so it always has the shape of a real data file. Every price in it is invented. A test fails if the two drift apart. To write the sample again after a change to the build:
+
+```bash
+uv run python -m tests.sample_data
+```
+
+### Chart and design libraries
+
+The page uses Astryx, Meta's design system, from the `@astryxdesign/` scope on npm. The unscoped `astryx` package is unrelated; do not install it.
+
+The graphs use `@astryxdesign/vega`, which is published only as canary builds that can break between any two versions. It is locked to one exact version in `page/package.json`. Upgrade it on purpose, by changing that version and checking all four graphs.
 
 ## Deploying
 
@@ -62,6 +140,7 @@ AWS sends that address a confirmation email after the first deploy. Alerts are n
   ```
 
 - If a build crashes, the alert address gets an email.
+- The stack's `SiteBucketName` output names the bucket the file is written to.
 
 The file covers one price series: the 1 Day Studio Pass for an Adult, in yen.
 

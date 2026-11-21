@@ -169,3 +169,5 @@ class SnapshotStack(Stack):
 
         # Invoke this function by hand to rebuild the data file at any time.
         CfnOutput(self, "BuildDataFileFunctionName", value=build_data_file.function_name)
+        # Lets the owner find the bucket to download the current data file from.
+        CfnOutput(self, "SiteBucketName", value=site.bucket_name)

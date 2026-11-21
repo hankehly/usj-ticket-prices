@@ -200,3 +200,7 @@ def test_only_one_build_executes_at_a_time():
         "AWS::Lambda::Function",
         {"Handler": "usj_ticket_prices.handler.build_handler", "ReservedConcurrentExecutions": 1},
     )
+
+
+def test_the_stack_gives_out_the_site_bucket_name():
+    synthesized().has_output("SiteBucketName", {"Value": {"Ref": Match.string_like_regexp("^Site")}})

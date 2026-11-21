@@ -13,5 +13,10 @@ cdk.out/
 # Tool output
 .playwright-mcp/
 
+# The page
+page/dist/
+# A copy of the real data file, downloaded with: npm run data:download
+page/real-data.json
+
 # Worktrees for work in progress
 .claude/worktrees/
