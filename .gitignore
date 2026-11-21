@@ -12,3 +12,6 @@ cdk.out/
 
 # Tool output
 .playwright-mcp/
+
+# Worktrees for work in progress
+.claude/worktrees/
