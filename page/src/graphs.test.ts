@@ -9,6 +9,8 @@ import {
   nearestUpcomingVisitDate,
   observedVisitDates,
   priceByWeekdayGraph,
+  type UpcomingPrice,
+  upcomingPrices,
   upcomingPricesGraph,
   visitDateHistoryGraph,
 } from './graphs'
@@ -27,10 +29,26 @@ function lineStretches(svg: string): number[] {
     .map((stretch) => stretch.split('L').length)
 }
 
-/** What each point on the graph tells a visitor who hovers over it. */
-function points(svg: string): string[] {
+/** What the popup says at each place the mouse can be nearest to, left to right. */
+function popups(svg: string): string[] {
+  const marks = svg.match(/<g class="mark-(rule|rect) role-mark[^>]*>.*?<\/g>/s)?.[0] ?? ''
+  return (
+    [...marks.matchAll(/aria-label="([^"]*)"/g)]
+      // A screen reader is first told where along the axis the place is.
+      .map((match) => match[1].replace(/^[^;]*; /, ''))
+  )
+}
+
+/** How many points are drawn on the line. */
+function points(svg: string): number {
   const marks = svg.match(/<g class="mark-symbol role-mark[^>]*>.*?<\/g>/s)?.[0] ?? ''
-  return [...marks.matchAll(/aria-label="([^"]*)"/g)].map((match) => match[1])
+  return [...marks.matchAll(/<path /g)].length
+}
+
+/** The labels up the left axis, lowest first. */
+function leftAxisLabels(svg: string): string[] {
+  const axis = svg.match(/aria-label="Y-axis.*?role-axis-label[^>]*>(.*?)<\/g>/s)?.[1] ?? ''
+  return [...axis.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map((match) => match[1])
 }
 
 /** The labels along the bottom axis, left to right. */
@@ -51,7 +69,7 @@ test('upcoming prices are one line, with a gap at each Not Listed date', async (
     ],
   })
 
-  const { svg, warnings } = await draw(upcomingPricesGraph(data, text))
+  const { svg, warnings } = await draw(upcomingPricesGraph(data.upcoming_prices, text))
 
   expect(lineStretches(svg)).toEqual([2, 3])
   expect(warnings).toEqual([])
@@ -66,13 +84,13 @@ test('an Unavailable date stays on the line and is marked as Unavailable', async
     ],
   })
 
-  const { svg } = await draw(upcomingPricesGraph(data, text))
+  const { svg } = await draw(upcomingPricesGraph(data.upcoming_prices, text))
 
   expect(lineStretches(svg)).toEqual([3])
-  expect(points(svg)).toEqual([
-    expect.stringContaining('Visit Date: Sun, Nov 15, 2026; Price (yen): 11,900; State: Available'),
-    expect.stringContaining('Visit Date: Mon, Nov 16, 2026; Price (yen): 10,400; State: Unavailable'),
-    expect.stringContaining('Visit Date: Tue, Nov 17, 2026; Price (yen): 9,900; State: Available'),
+  expect(popups(svg)).toEqual([
+    'Visit Date: Sun, Nov 15, 2026; Price: ¥11,900; State: Available',
+    'Visit Date: Mon, Nov 16, 2026; Price: ¥10,400; State: Unavailable',
+    'Visit Date: Tue, Nov 17, 2026; Price: ¥9,900; State: Available',
   ])
 })
 
@@ -89,11 +107,74 @@ test('a date with no price leaves a gap and no point, whatever its state', async
     ],
   })
 
-  const { svg } = await draw(upcomingPricesGraph(data, text))
+  const { svg } = await draw(upcomingPricesGraph(data.upcoming_prices, text))
 
   expect(lineStretches(svg)).toEqual([2, 1, 2])
-  expect(points(svg)).toHaveLength(5)
-  expect(points(svg).join()).not.toContain('Unavailable')
+  expect(points(svg)).toBe(5)
+})
+
+test('the popup on a date with no price says why the line has a gap there', async () => {
+  const upcoming: UpcomingPrice[] = [
+    { visit_date: '2026-11-15', state: 'available', price: 11900 },
+    { visit_date: '2026-11-16', state: 'not_listed', price: null },
+    { visit_date: '2026-11-17', state: 'sku_conflict', price: null },
+  ]
+
+  const { svg } = await draw(upcomingPricesGraph(upcoming, text))
+
+  expect(popups(svg)).toEqual([
+    'Visit Date: Sun, Nov 15, 2026; Price: ¥11,900; State: Available',
+    'Visit Date: Mon, Nov 16, 2026; Price: No price; State: Not Listed',
+    'Visit Date: Tue, Nov 17, 2026; Price: No price; State: No single price',
+  ])
+})
+
+test('prices up the side of a graph are written in yen', async () => {
+  const upcoming: UpcomingPrice[] = [
+    { visit_date: '2026-11-15', state: 'available', price: 9000 },
+    { visit_date: '2026-11-16', state: 'available', price: 10000 },
+  ]
+
+  const { svg } = await draw(upcomingPricesGraph(upcoming, text))
+
+  expect(leftAxisLabels(svg).at(0)).toBe('¥9,000')
+  expect(leftAxisLabels(svg).at(-1)).toBe('¥10,000')
+})
+
+const calendar: UpcomingPrice[] = [
+  { visit_date: '2026-11-14', state: 'available', price: 11900 },
+  { visit_date: '2026-11-15', state: 'available', price: 10400 },
+  { visit_date: '2026-11-16', state: 'not_listed', price: null },
+  { visit_date: '2026-11-17', state: 'available', price: 9900 },
+]
+
+test.each([
+  {
+    today: '2026-11-14',
+    first: '2026-11-14',
+    because: 'today counts as upcoming',
+  },
+  {
+    today: '2026-11-15',
+    first: '2026-11-15',
+    because: 'the day before has passed',
+  },
+  {
+    today: '2026-11-16',
+    first: '2026-11-16',
+    because: 'a Not Listed date is still a date',
+  },
+])('on $today upcoming prices start from $first: $because', ({ today, first }) => {
+  const upcoming = upcomingPrices(dataFile({ upcoming_prices: calendar }), today)
+
+  expect(upcoming.at(0)?.visit_date).toBe(first)
+  expect(upcoming.at(-1)?.visit_date).toBe('2026-11-17')
+})
+
+test('when every date in the latest Snapshot has passed, upcoming prices show all of them', () => {
+  const upcoming = upcomingPrices(dataFile({ upcoming_prices: calendar }), '2027-06-01')
+
+  expect(upcoming).toEqual(calendar)
 })
 
 test('the graphs are worded in Japanese for a Japanese reader', async () => {
@@ -101,11 +182,11 @@ test('the graphs are worded in Japanese for a Japanese reader', async () => {
     upcoming_prices: [{ visit_date: '2026-11-15', state: 'unavailable', price: 11900 }],
   })
 
-  const { svg, warnings } = await draw(upcomingPricesGraph(data, messages.ja.graphs))
+  const { svg, warnings } = await draw(
+    upcomingPricesGraph(data.upcoming_prices, messages.ja.graphs),
+  )
 
-  expect(points(svg)).toEqual([
-    expect.stringContaining('来場日: 2026年11月15日(日); 価格(円): 11,900; 状態: 購入不可'),
-  ])
+  expect(popups(svg)).toEqual(['来場日: 2026年11月15日(日); 価格: ¥11,900; 状態: 購入不可'])
   expect(warnings).toEqual([])
 })
 
@@ -124,6 +205,22 @@ test('price by day of the week runs from Monday to Sunday, whatever days have pr
   expect(warnings).toEqual([])
 })
 
+test('the popup on a day of the week gives the five figures its box is drawn from', async () => {
+  const data = dataFile({
+    final_prices: [8400, 8900, 9400, 9900, 11900].map((price, week) => ({
+      visit_date: `2026-11-${String(7 + week * 7).padStart(2, '0')}`,
+      weekday: 6,
+      price,
+    })),
+  })
+
+  const { svg } = await draw(priceByWeekdayGraph(data, text))
+
+  expect(popups(svg)).toEqual([
+    'Day of the week: Sat; Highest: ¥11,900; Upper quartile: ¥9,900; Median: ¥9,400; Lower quartile: ¥8,900; Lowest: ¥8,400; Visit Dates counted: 5',
+  ])
+})
+
 test('change by Lead Time runs from the longest Lead Time on the left to one day on the right', async () => {
   const data = dataFile({
     change_by_lead_time: [
@@ -138,19 +235,31 @@ test('change by Lead Time runs from the longest Lead Time on the left to one day
   const x = view.scale('x')
   expect(x(61)).toBe(0)
   expect(x(1)).toBe(view.width())
-  expect(points(svg)[2]).toContain(
-    'Lead Time (days from the Snapshot to the Visit Date): 59; Average change from the Opening Price (yen): +250; Visit Dates counted: 2',
+  expect(popups(svg)[2]).toBe(
+    'Lead Time (days): 59; Average change from the Opening Price: +¥250; Visit Dates counted: 2',
   )
   expect(warnings).toEqual([])
 })
 
 test.each([
   { covers: 'nothing', lead_times: [], progress: 'empty' },
-  { covers: '61 down to 40 days', lead_times: [61, 60, 40], progress: 'filling' },
+  {
+    covers: '61 down to 40 days',
+    lead_times: [61, 60, 40],
+    progress: 'filling',
+  },
   { covers: '3 and 2 days', lead_times: [3, 2], progress: 'filling' },
   // A Visit Date added to the calendar a few days ahead reaches one day early.
-  { covers: '61, 60, 2 and 1 days', lead_times: [61, 60, 2, 1], progress: 'filling' },
-  { covers: 'every day from 5 down to 1', lead_times: [5, 4, 3, 2, 1], progress: 'filled' },
+  {
+    covers: '61, 60, 2 and 1 days',
+    lead_times: [61, 60, 2, 1],
+    progress: 'filling',
+  },
+  {
+    covers: 'every day from 5 down to 1',
+    lead_times: [5, 4, 3, 2, 1],
+    progress: 'filled',
+  },
 ])('change by Lead Time that covers $covers is $progress', ({ lead_times, progress }) => {
   const data = dataFile({
     change_by_lead_time: lead_times.map((lead_time) => ({
@@ -176,7 +285,7 @@ test('change by Lead Time leaves a gap over Lead Times it has no figure for', as
   const { svg, warnings } = await draw(changeByLeadTimeGraph(data, text))
 
   expect(lineStretches(svg)).toEqual([2, 2])
-  expect(points(svg)).toHaveLength(4)
+  expect(popups(svg)).toHaveLength(4)
   expect(warnings).toEqual([])
 })
 
@@ -197,10 +306,11 @@ test('the history of a Visit Date shows its price in each Snapshot, with a gap w
   const { svg, warnings } = await draw(visitDateHistoryGraph(data, '2026-11-20', text))
 
   expect(lineStretches(svg)).toEqual([1, 2])
-  expect(points(svg)).toEqual([
-    expect.stringContaining('Snapshot date: Sat, Nov 14, 2026; Price (yen): 9,900'),
-    expect.stringContaining('Snapshot date: Mon, Nov 16, 2026; Price (yen): 10,400'),
-    expect.stringContaining('Snapshot date: Tue, Nov 17, 2026; Price (yen): 10,400'),
+  expect(popups(svg)).toEqual([
+    'Snapshot date: Sat, Nov 14, 2026; Price: ¥9,900; State: Available',
+    'Snapshot date: Sun, Nov 15, 2026; Price: No price; State: Not Listed',
+    'Snapshot date: Mon, Nov 16, 2026; Price: ¥10,400; State: Available',
+    'Snapshot date: Tue, Nov 17, 2026; Price: ¥10,400; State: Available',
   ])
   expect(warnings).toEqual([])
 })
@@ -227,9 +337,21 @@ test('every Visit Date ever observed can be picked, past ones included, earliest
 })
 
 test.each([
-  { today: '2026-11-15', picked: '2026-11-20', because: 'it is the nearest one still to come' },
-  { today: '2026-11-20', picked: '2026-11-20', because: 'today counts as upcoming' },
-  { today: '2026-11-21', picked: '2026-12-01', because: 'the one before has passed' },
+  {
+    today: '2026-11-15',
+    picked: '2026-11-20',
+    because: 'it is the nearest one still to come',
+  },
+  {
+    today: '2026-11-20',
+    picked: '2026-11-20',
+    because: 'today counts as upcoming',
+  },
+  {
+    today: '2026-11-21',
+    picked: '2026-12-01',
+    because: 'the one before has passed',
+  },
 ])('on $today the history opens on $picked: $because', ({ today, picked }) => {
   const data = dataFile({ histories: structuredClone(histories) })
 
@@ -238,7 +360,10 @@ test.each([
 
 test('when every Visit Date has passed, the history opens on the nearest one after the latest Snapshot', () => {
   const data = dataFile({
-    latest_snapshot: { date: '2026-11-17', taken_at: '2026-11-16T19:00:07+00:00' },
+    latest_snapshot: {
+      date: '2026-11-17',
+      taken_at: '2026-11-16T19:00:07+00:00',
+    },
     histories: structuredClone(histories),
   })
 

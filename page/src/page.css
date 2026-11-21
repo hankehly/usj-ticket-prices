@@ -1,0 +1,29 @@
+/*
+ * The popup on a graph. The chart library draws it outside the page's own
+ * components, so it is given the page's text size and colours here.
+ */
+#vg-tooltip-element.vg-tooltip {
+  padding: 10px 14px;
+  font-family: var(--font-family-body, sans-serif);
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--color-text-primary);
+  background: var(--color-background-popover);
+  border: 1px solid var(--color-border-emphasized);
+  border-radius: 10px;
+  box-shadow: var(--shadow-med);
+  /* Never in the way of the mouse it follows. */
+  pointer-events: none;
+}
+
+#vg-tooltip-element.vg-tooltip table tr td.key {
+  max-width: 260px;
+  padding-right: 14px;
+  color: var(--color-text-secondary);
+  text-align: left;
+}
+
+#vg-tooltip-element.vg-tooltip table tr td.value {
+  font-weight: 600;
+  text-align: right;
+}

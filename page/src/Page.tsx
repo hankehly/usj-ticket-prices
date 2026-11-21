@@ -1,6 +1,9 @@
 import type { ISODateString } from '@astryxdesign/core/Calendar'
+import { Card } from '@astryxdesign/core/Card'
+import { Collapsible } from '@astryxdesign/core/Collapsible'
 import { DateInput } from '@astryxdesign/core/DateInput'
 import { EmptyState } from '@astryxdesign/core/EmptyState'
+import { Grid } from '@astryxdesign/core/Grid'
 import { Heading } from '@astryxdesign/core/Heading'
 import { HStack } from '@astryxdesign/core/HStack'
 import { Link } from '@astryxdesign/core/Link'
@@ -17,16 +20,24 @@ import {
   nearestUpcomingVisitDate,
   observedVisitDates,
   priceByWeekdayGraph,
+  type UpcomingPrice,
+  upcomingPrices,
   upcomingPricesGraph,
   visitDateHistoryGraph,
+  yen,
 } from './graphs'
 import { LANGUAGES, type Language } from './language'
 import type { Messages } from './messages'
+import { type PricedDates, summarise } from './summary'
 
 const SOURCE_ADDRESS = 'https://www.usjticketing.com/'
+const SOURCE_NAME = 'usjticketing.com'
 
 /** What each language calls itself, whichever language the page is in. */
-const LANGUAGE_NAMES: Record<Language, string> = { en: 'English', ja: '日本語' }
+const LANGUAGE_NAMES: Record<Language, string> = {
+  en: 'English',
+  ja: '日本語',
+}
 
 interface PageProps {
   text: Messages
@@ -36,43 +47,66 @@ interface PageProps {
 }
 
 export function Page({ text, language, onLanguageChange, load }: PageProps) {
-  return (
-    <VStack as="main" gap={8} padding={4} maxWidth={960} style={{ marginInline: 'auto' }}>
-      <VStack as="header" gap={3}>
-        <HStack justify="between" align="center" wrap="wrap" gap={3}>
-          <Heading level={1}>{text.title}</Heading>
-          <SegmentedControl
-            label={text.language}
-            value={language}
-            onChange={(value) => onLanguageChange(value as Language)}
-            size="sm"
-          >
-            {LANGUAGES.map((each) => (
-              <SegmentedControlItem key={each} value={each} label={LANGUAGE_NAMES[each]} />
-            ))}
-          </SegmentedControl>
-        </HStack>
-        <Text>{text.lead}</Text>
-        <VStack gap={1}>
-          <Text color="secondary">
-            {text.latestSnapshot}: {latestSnapshot(load, text)}
-          </Text>
-          <Text color="secondary">
-            {text.source}:{' '}
-            <Link href={SOURCE_ADDRESS} isExternalLink>
-              {text.sourceName}
-            </Link>
-          </Text>
-          <Text color="secondary">{text.notAffiliated}</Text>
-        </VStack>
-      </VStack>
+  const [beforeLink, afterLink] = text.sourceName.split('{link}')
 
-      {load.status === 'loading' && <Spinner size="lg" label={text.loading} />}
-      {load.status === 'failed' && (
-        <EmptyState title={text.loadFailed} description={text.loadFailedHelp} headingLevel={2} />
-      )}
-      {load.status === 'ready' && <Graphs data={load.data} text={text} />}
-    </VStack>
+  return (
+    // The page's own background, so the cards stand out from it.
+    <div style={{ minHeight: '100vh', background: 'var(--color-background-body)' }}>
+      <VStack
+        as="main"
+        gap={6}
+        padding={4}
+        maxWidth={1040}
+        style={{ marginInline: 'auto', paddingBlock: 'var(--spacing-8)' }}
+      >
+        <VStack as="header" gap={4}>
+          <HStack justify="between" align="center" wrap="wrap" gap={3}>
+            <Text as="h1" type="display-2" weight="bold">
+              {text.title}
+            </Text>
+            <SegmentedControl
+              label={text.language}
+              value={language}
+              onChange={(value) => onLanguageChange(value as Language)}
+            >
+              {LANGUAGES.map((each) => (
+                <SegmentedControlItem key={each} value={each} label={LANGUAGE_NAMES[each]} />
+              ))}
+            </SegmentedControl>
+          </HStack>
+          <Text size="xl" color="secondary">
+            {text.lead}
+          </Text>
+          <VStack gap={1}>
+            <Text size="lg">
+              <Text size="lg" weight="semibold">
+                {text.latestSnapshot}:
+              </Text>{' '}
+              {latestSnapshot(load, text)}
+            </Text>
+            <Text size="lg">
+              <Text size="lg" weight="semibold">
+                {text.source}:
+              </Text>{' '}
+              {beforeLink}
+              <Link href={SOURCE_ADDRESS} size="lg" isExternalLink>
+                {SOURCE_NAME}
+              </Link>
+              {afterLink}
+            </Text>
+            <Text size="lg" color="secondary">
+              {text.notAffiliated}
+            </Text>
+          </VStack>
+        </VStack>
+
+        {load.status === 'loading' && <Spinner size="lg" label={text.loading} />}
+        {load.status === 'failed' && (
+          <EmptyState title={text.loadFailed} description={text.loadFailedHelp} headingLevel={2} />
+        )}
+        {load.status === 'ready' && <Graphs data={load.data} text={text} />}
+      </VStack>
+    </div>
   )
 }
 
@@ -94,27 +128,33 @@ function latestSnapshot(load: LoadState, text: Messages): string {
 }
 
 function Graphs({ data, text }: { data: DataFile; text: Messages }) {
+  const upcoming = upcomingPrices(data, todayInJapan())
   const progress = leadTimeProgress(data)
 
   return (
     <>
-      <GraphSection title={text.upcomingPrices.title} about={text.upcomingPrices.about}>
-        {data.upcoming_prices.length > 0 ? (
-          <Graph spec={upcomingPricesGraph(data, text.graphs)} label={text.upcomingPrices.title} />
+      <AtAGlance upcoming={upcoming} text={text} />
+
+      <GraphCard about={text.upcomingPrices} howToRead={text.howToRead}>
+        {upcoming.length > 0 ? (
+          <Graph
+            spec={upcomingPricesGraph(upcoming, text.graphs)}
+            label={text.upcomingPrices.title}
+          />
         ) : (
           <EmptyState title={text.noData} isCompact />
         )}
-      </GraphSection>
+      </GraphCard>
 
-      <GraphSection title={text.priceByWeekday.title} about={text.priceByWeekday.about}>
+      <GraphCard about={text.priceByWeekday} howToRead={text.howToRead}>
         {data.final_prices.length > 0 ? (
           <Graph spec={priceByWeekdayGraph(data, text.graphs)} label={text.priceByWeekday.title} />
         ) : (
           <EmptyState title={text.noData} isCompact />
         )}
-      </GraphSection>
+      </GraphCard>
 
-      <GraphSection title={text.changeByLeadTime.title} about={text.changeByLeadTime.about}>
+      <GraphCard about={text.changeByLeadTime} howToRead={text.howToRead}>
         {progress === 'empty' ? (
           <EmptyState
             title={text.changeByLeadTime.emptyTitle}
@@ -123,29 +163,116 @@ function Graphs({ data, text }: { data: DataFile; text: Messages }) {
           />
         ) : (
           <>
-            {progress === 'filling' && <Text>{text.changeByLeadTime.takesTwoMonths}</Text>}
+            {progress === 'filling' && (
+              <Card variant="blue" padding={3}>
+                <Text size="lg">{text.changeByLeadTime.takesTwoMonths}</Text>
+              </Card>
+            )}
             <Graph
               spec={changeByLeadTimeGraph(data, text.graphs)}
               label={text.changeByLeadTime.title}
             />
           </>
         )}
-      </GraphSection>
+      </GraphCard>
 
-      <GraphSection title={text.visitDateHistory.title} about={text.visitDateHistory.about}>
+      <GraphCard about={text.visitDateHistory} howToRead={text.howToRead}>
         <VisitDateHistory data={data} text={text} />
-      </GraphSection>
+      </GraphCard>
     </>
   )
 }
 
-function GraphSection(props: { title: string; about: string; children: ReactNode }) {
+/** The lowest, median and highest upcoming price, ahead of the graphs. */
+function AtAGlance({ upcoming, text }: { upcoming: UpcomingPrice[]; text: Messages }) {
+  const summary = summarise(upcoming)
+  if (summary === null) {
+    return null
+  }
+  const count = (template: string, number: number) => template.replace('{count}', String(number))
+  const dates = ({ visitDates }: PricedDates) =>
+    visitDates.length === 1
+      ? shortDate(visitDates[0], text)
+      : `${shortDate(visitDates[0], text)} ${count(text.atAGlance.moreDates, visitDates.length - 1)}`
+
   return (
-    <VStack as="section" gap={3}>
-      <Heading level={2}>{props.title}</Heading>
-      <Text color="secondary">{props.about}</Text>
-      {props.children}
-    </VStack>
+    <Grid columns={{ minWidth: 240, max: 3 }} gap={4}>
+      <Figure
+        label={text.atAGlance.lowest}
+        value={summary.lowest.price}
+        note={dates(summary.lowest)}
+      />
+      <Figure
+        label={text.atAGlance.median}
+        value={summary.median}
+        note={count(text.atAGlance.acrossDates, summary.counted)}
+      />
+      <Figure
+        label={text.atAGlance.highest}
+        value={summary.highest.price}
+        note={dates(summary.highest)}
+      />
+    </Grid>
+  )
+}
+
+function Figure(props: { label: string; value: number; note: string }) {
+  return (
+    <Card padding={5}>
+      <VStack gap={1}>
+        <Text size="lg" color="secondary">
+          {props.label}
+        </Text>
+        <Text type="display-2" weight="bold">
+          {yen(props.value)}
+        </Text>
+        <Text size="lg" color="secondary">
+          {props.note}
+        </Text>
+      </VStack>
+    </Card>
+  )
+}
+
+/** One graph on its card: what it is, the graph, then how to read it for those who ask. */
+function GraphCard(props: {
+  about: Messages['upcomingPrices']
+  howToRead: string
+  children: ReactNode
+}) {
+  return (
+    <section>
+      <Card padding={6}>
+        <VStack gap={4}>
+          <VStack gap={1}>
+            <Heading level={2} type="display-3" weight="bold">
+              {props.about.title}
+            </Heading>
+            <Text size="lg" color="secondary">
+              {props.about.summary}
+            </Text>
+          </VStack>
+          {props.children}
+          <Collapsible
+            trigger={
+              <Text size="lg" weight="semibold">
+                {props.howToRead}
+              </Text>
+            }
+            defaultIsOpen={false}
+            chevronPosition="start"
+          >
+            <VStack gap={2} style={{ paddingBlockStart: 'var(--spacing-2)' }}>
+              {props.about.details.map((paragraph) => (
+                <Text key={paragraph} as="p" size="lg" color="secondary">
+                  {paragraph}
+                </Text>
+              ))}
+            </VStack>
+          </Collapsible>
+        </VStack>
+      </Card>
+    </section>
   )
 }
 
@@ -161,24 +288,41 @@ function VisitDateHistory({ data, text }: { data: DataFile; text: Messages }) {
 
   return (
     <>
-      <DateInput
-        label={text.visitDateHistory.pick}
-        // The data file's dates are already in the picker's own format.
-        value={visitDate as ISODateString}
-        onChange={(value) => value && setPicked(value)}
-        min={visitDates[0] as ISODateString}
-        max={visitDates.at(-1) as ISODateString}
-        dateConstraints={[(date) => observed.has(calendarDay(date))]}
-        format="date_weekday"
-        presentation="adaptive-bottom-sheet"
-        width={280}
-      />
+      <HStack align="center" gap={3} wrap="wrap">
+        <Text size="lg" weight="semibold" aria-hidden>
+          {text.visitDateHistory.pick}
+        </Text>
+        <DateInput
+          label={text.visitDateHistory.pick}
+          isLabelHidden
+          // The data file's dates are already in the picker's own format.
+          value={visitDate as ISODateString}
+          onChange={(value) => value && setPicked(value)}
+          min={visitDates[0] as ISODateString}
+          max={visitDates.at(-1) as ISODateString}
+          dateConstraints={[(date) => observed.has(calendarDay(date))]}
+          format="date_weekday"
+          presentation="adaptive-bottom-sheet"
+          size="lg"
+          width={300}
+        />
+      </HStack>
       <Graph
         spec={visitDateHistoryGraph(data, visitDate, text.graphs)}
         label={text.visitDateHistory.title}
       />
     </>
   )
+}
+
+/** A calendar day as a short date in the reader's language: Sat, Nov 28. */
+function shortDate(day: string, text: Messages): string {
+  return new Intl.DateTimeFormat(text.locale, {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  }).format(new Date(`${day}T00:00:00Z`))
 }
 
 /** Today's date where the park is. */
