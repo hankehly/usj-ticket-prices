@@ -68,12 +68,23 @@ The page reads a file named `data.json` from its own address. On your computer, 
 
 Four graphs of the 1 Day Studio Pass price for an Adult, in English or Japanese. The language follows the browser and the visitor can switch.
 
+Above the graphs are three figures: the lowest, median and highest upcoming price, with the Visit Dates that have the lowest and the highest.
+
 | Graph | What it draws |
 | --- | --- |
-| Upcoming prices | The price of each Visit Date in the latest Snapshot. A date with no price, which nearly always means Not Listed, is a gap in the line |
+| Upcoming prices | The price of each Visit Date in the latest Snapshot, starting from today. A date with no price, which nearly always means Not Listed, is a gap in the line |
 | Price by day of the week | A box plot of Final Prices for each day of the week |
 | Change by Lead Time | The average difference from the Opening Price, from the longest Lead Time on the left to one day on the right |
 | History of one Visit Date | The price of one Visit Date in each Snapshot. A date picker offers every Visit Date ever observed |
+
+Moving the mouse anywhere over a graph shows a popup for the nearest date, day of the week or Lead Time. On a gap in a line, the popup says why there is no price, for example Not Listed. Under each graph, "How to read this graph" opens a longer explanation.
+
+The Upcoming prices graph and the three figures cover the first of these that has any dates:
+
+| Order | Visit Dates covered |
+| --- | --- |
+| 1 | Those on or after today in Japan |
+| 2 | Every date in the latest Snapshot. This applies when all of them have passed, as it will with the sample data after 2027-01-14 |
 
 The Change by Lead Time graph starts empty and takes about two months to fill:
 

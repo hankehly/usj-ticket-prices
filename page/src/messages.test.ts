@@ -21,6 +21,6 @@ test('the page never says sold out, in either language', () => {
 test.each(['en', 'ja'] as const)('the %s page names its source and says it is not affiliated', (language) => {
   const text = messages[language]
 
-  expect(text.sourceName).toContain('usjticketing.com')
+  expect(text.sourceName).toContain('{link}')
   expect(text.notAffiliated).toMatch(/not affiliated with Universal Studios Japan|ユニバーサル・スタジオ・ジャパン.*関係ありません/)
 })
