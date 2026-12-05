@@ -27,6 +27,7 @@ import {
   yen,
 } from './graphs'
 import { LANGUAGES, type Language } from './language'
+import type { Look } from './look'
 import type { Messages } from './messages'
 import { type PricedDates, summarise } from './summary'
 
@@ -44,68 +45,81 @@ interface PageProps {
   language: Language
   onLanguageChange: (language: Language) => void
   load: LoadState
+  /** What to draw where an ad could go. Left out, as for a visitor, nothing is drawn. */
+  adSlot?: Look['adSlot']
 }
 
-export function Page({ text, language, onLanguageChange, load }: PageProps) {
+export function Page({ text, language, onLanguageChange, load, adSlot }: PageProps) {
   const [beforeLink, afterLink] = text.sourceName.split('{link}')
 
   return (
     // The page's own background, so the cards stand out from it.
     <div style={{ minHeight: '100vh', background: 'var(--color-background-body)' }}>
-      <VStack
-        as="main"
-        gap={6}
-        padding={4}
-        maxWidth={1040}
-        style={{ marginInline: 'auto', paddingBlock: 'var(--spacing-8)' }}
-      >
-        <VStack as="header" gap={4}>
-          <HStack justify="between" align="center" wrap="wrap" gap={3}>
-            <Text as="h1" type="display-2" weight="bold">
-              {text.title}
+      <HStack justify="center" align="start" gap={4}>
+        <VStack
+          as="main"
+          gap={6}
+          padding={4}
+          maxWidth={1040}
+          // Takes the room there is, and gives some up to anything beside it.
+          style={{ flex: '1 1 0', minWidth: 0, paddingBlock: 'var(--spacing-8)' }}
+        >
+          <VStack as="header" gap={4}>
+            <HStack justify="between" align="center" wrap="wrap" gap={3}>
+              <Text as="h1" type="display-2" weight="bold">
+                {text.title}
+              </Text>
+              <SegmentedControl
+                label={text.language}
+                value={language}
+                onChange={(value) => onLanguageChange(value as Language)}
+              >
+                {LANGUAGES.map((each) => (
+                  <SegmentedControlItem key={each} value={each} label={LANGUAGE_NAMES[each]} />
+                ))}
+              </SegmentedControl>
+            </HStack>
+            <Text size="xl" color="secondary">
+              {text.lead}
             </Text>
-            <SegmentedControl
-              label={text.language}
-              value={language}
-              onChange={(value) => onLanguageChange(value as Language)}
-            >
-              {LANGUAGES.map((each) => (
-                <SegmentedControlItem key={each} value={each} label={LANGUAGE_NAMES[each]} />
-              ))}
-            </SegmentedControl>
-          </HStack>
-          <Text size="xl" color="secondary">
-            {text.lead}
-          </Text>
-          <VStack gap={1}>
-            <Text size="lg">
-              <Text size="lg" weight="semibold">
-                {text.latestSnapshot}:
-              </Text>{' '}
-              {latestSnapshot(load, text)}
-            </Text>
-            <Text size="lg">
-              <Text size="lg" weight="semibold">
-                {text.source}:
-              </Text>{' '}
-              {beforeLink}
-              <Link href={SOURCE_ADDRESS} size="lg" isExternalLink>
-                {SOURCE_NAME}
-              </Link>
-              {afterLink}
-            </Text>
-            <Text size="lg" color="secondary">
-              {text.notAffiliated}
-            </Text>
+            <VStack gap={1}>
+              <Text size="lg">
+                <Text size="lg" weight="semibold">
+                  {text.latestSnapshot}:
+                </Text>{' '}
+                {latestSnapshot(load, text)}
+              </Text>
+              <Text size="lg">
+                <Text size="lg" weight="semibold">
+                  {text.source}:
+                </Text>{' '}
+                {beforeLink}
+                <Link href={SOURCE_ADDRESS} size="lg" isExternalLink>
+                  {SOURCE_NAME}
+                </Link>
+                {afterLink}
+              </Text>
+              <Text size="lg" color="secondary">
+                {text.notAffiliated}
+              </Text>
+            </VStack>
           </VStack>
-        </VStack>
 
-        {load.status === 'loading' && <Spinner size="lg" label={text.loading} />}
-        {load.status === 'failed' && (
-          <EmptyState title={text.loadFailed} description={text.loadFailedHelp} headingLevel={2} />
-        )}
-        {load.status === 'ready' && <Graphs data={load.data} text={text} />}
-      </VStack>
+          {load.status === 'loading' && <Spinner size="lg" label={text.loading} />}
+          {load.status === 'failed' && (
+            <EmptyState
+              title={text.loadFailed}
+              description={text.loadFailedHelp}
+              headingLevel={2}
+            />
+          )}
+          {adSlot?.('top')}
+          {load.status === 'ready' && <Graphs data={load.data} text={text} adSlot={adSlot} />}
+          {adSlot?.('bottom')}
+        </VStack>
+        {adSlot?.('side')}
+      </HStack>
+      {adSlot?.('anchor')}
     </div>
   )
 }
@@ -127,7 +141,11 @@ function latestSnapshot(load: LoadState, text: Messages): string {
   return `${takenAt} (${text.japanTime})`
 }
 
-function Graphs({ data, text }: { data: DataFile; text: Messages }) {
+function Graphs({
+  data,
+  text,
+  adSlot,
+}: { data: DataFile; text: Messages } & Pick<PageProps, 'adSlot'>) {
   const upcoming = upcomingPrices(data, todayInJapan())
   const progress = leadTimeProgress(data)
 
@@ -145,6 +163,7 @@ function Graphs({ data, text }: { data: DataFile; text: Messages }) {
           <EmptyState title={text.noData} isCompact />
         )}
       </GraphCard>
+      {adSlot?.('after-graph-1')}
 
       <GraphCard about={text.priceByWeekday} howToRead={text.howToRead}>
         {data.final_prices.length > 0 ? (
@@ -153,6 +172,7 @@ function Graphs({ data, text }: { data: DataFile; text: Messages }) {
           <EmptyState title={text.noData} isCompact />
         )}
       </GraphCard>
+      {adSlot?.('after-graph-2')}
 
       <GraphCard about={text.changeByLeadTime} howToRead={text.howToRead}>
         {progress === 'empty' ? (
@@ -175,6 +195,8 @@ function Graphs({ data, text }: { data: DataFile; text: Messages }) {
           </>
         )}
       </GraphCard>
+
+      {adSlot?.('after-graph-3')}
 
       <GraphCard about={text.visitDateHistory} howToRead={text.howToRead}>
         <VisitDateHistory data={data} text={text} />
