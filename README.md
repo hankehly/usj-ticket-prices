@@ -104,6 +104,28 @@ The date picker of the History graph opens on the first of these that exists:
 
 The page always shows the time of the latest Snapshot, its source, and that it is not affiliated with Universal Studios Japan. It uses no logos, images or text from the store, and it never says "sold out", because the data can't establish that.
 
+### Trying out themes and ad placements
+
+Under `npm run dev` and `npm run dev:real`, a bar across the top of the page changes how it looks. The bar is for the owner. It is left out of the built files, with everything it controls, so a visitor always gets the Neutral theme and no ad.
+
+| Control | Choices | What it does |
+| --- | --- | --- |
+| Theme | Neutral, Stone, Gothic, Chocolate, Matcha, Butter, Y2K | Draws the page in that Astryx theme. Gothic has a dark mode only |
+| Mode | System, Light, Dark | Follows the computer's setting, or forces light or dark |
+| Fake ads | Off, Light, Medium, Heavy | Draws dashed boxes the size of real ads. Nothing is loaded from an ad network |
+
+The choices are remembered in the browser until changed. Each amount of fake ads fills these places:
+
+| Place | Size on a wide screen | Size on a phone | Light | Medium | Heavy |
+| --- | --- | --- | --- | --- | --- |
+| Under the header | 728 × 90 | 320 × 100 | Yes | Yes | Yes |
+| After the 1st graph | 728 × 90 | 300 × 250 | No | No | Yes |
+| After the 2nd graph | 728 × 90 | 300 × 250 | No | Yes | Yes |
+| After the 3rd graph | 728 × 90 | 300 × 250 | No | No | Yes |
+| At the foot of the page | 970 × 250 | 300 × 250 | Yes | Yes | Yes |
+| Beside the page, staying in view | 300 × 600, on screens 1,200 pixels wide or more | Not shown | No | Yes | Yes |
+| Pinned to the bottom of the screen | 728 × 90 | 320 × 50 | No | No | Yes |
+
 ### The sample data file
 
 `page/sample-data.json` is the real build run over a made-up history in `tests/sample_data.py`, so it always has the shape of a real data file. Every price in it is invented. A test fails if the two drift apart. To write the sample again after a change to the build:
@@ -115,6 +137,8 @@ uv run python -m tests.sample_data
 ### Chart and design libraries
 
 The page uses Astryx, Meta's design system, from the `@astryxdesign/` scope on npm. The unscoped `astryx` package is unrelated; do not install it.
+
+The page ships with the Neutral theme. The other six themes are development-only packages, used by the preview bar above.
 
 The graphs use `@astryxdesign/vega`, which is published only as canary builds that can break between any two versions. It is locked to one exact version in `page/package.json`. Upgrade it on purpose, by changing that version and checking all four graphs.
 

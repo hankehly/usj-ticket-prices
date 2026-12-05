@@ -1,0 +1,131 @@
+/*
+ * The local preview: its bar of controls, and the fake ads. The dev server
+ * loads this file with preview/LocalPreview.tsx. A built page never does.
+ */
+
+/* Stays in reach while scrolling, so a look can be changed beside any graph. */
+.local-preview {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  padding: 10px 16px;
+  background: var(--color-background-surface);
+  border-bottom: 1px solid var(--color-border-emphasized);
+}
+
+.fake-ad {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: center;
+  /* Centred in the column of cards. */
+  align-self: center;
+  max-width: 100%;
+}
+
+.fake-ad__box {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  background: var(--color-background-muted);
+  border: 2px dashed var(--color-border-emphasized);
+  border-radius: 4px;
+}
+
+/* The sizes ad networks sell, in pixels. */
+.fake-ad--leaderboard .fake-ad__box,
+.fake-ad--in-content .fake-ad__box,
+.fake-ad--anchor .fake-ad__box {
+  width: 728px;
+  height: 90px;
+}
+
+.fake-ad--billboard .fake-ad__box {
+  width: 970px;
+  height: 250px;
+}
+
+.fake-ad--half-page .fake-ad__box {
+  width: 300px;
+  height: 600px;
+}
+
+/* Beside the page, and still in view while it scrolls. */
+.fake-ad--half-page {
+  position: sticky;
+  top: 80px;
+  flex: none;
+  align-self: flex-start;
+  margin-block-start: var(--spacing-8);
+  margin-inline-end: var(--spacing-4);
+}
+
+/* Pinned to the bottom of the screen, over the page. */
+.fake-ad--anchor {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 9;
+  padding: 6px 0;
+  background: var(--color-background-surface);
+  border-top: 1px solid var(--color-border-emphasized);
+}
+
+/* Room at the foot of the page for the pinned ad, so it hides nothing. */
+:root:has(.fake-ad--anchor) main {
+  margin-bottom: 130px;
+}
+
+.fake-ad__narrow {
+  display: none;
+}
+
+/* A screen with no room beside the page gets no ad there. */
+@media (width < 1200px) {
+  .fake-ad--half-page {
+    display: none;
+  }
+}
+
+/* A phone gets the sizes sold for phones. */
+@media (width < 800px) {
+  .local-preview {
+    position: static;
+  }
+
+  .fake-ad--leaderboard .fake-ad__box {
+    width: 320px;
+    height: 100px;
+  }
+
+  .fake-ad--in-content .fake-ad__box,
+  .fake-ad--billboard .fake-ad__box {
+    width: 300px;
+    height: 250px;
+  }
+
+  .fake-ad--anchor .fake-ad__box {
+    width: 320px;
+    height: 50px;
+  }
+
+  .fake-ad--anchor .fake-ad__box > :first-child {
+    display: none;
+  }
+
+  :root:has(.fake-ad--anchor) main {
+    margin-bottom: 90px;
+  }
+
+  .fake-ad__wide {
+    display: none;
+  }
+
+  .fake-ad__narrow {
+    display: inline;
+  }
+}
