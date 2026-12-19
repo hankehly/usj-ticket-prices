@@ -37,9 +37,9 @@ def run(
             refused = ""
             if result.refused:
                 refused = (
-                    f"{len(result.refused)} price calendars were fetched but not stored, "
-                    "because most of them came back empty. That looks like an outage on "
-                    "the store's side.\n\n"
+                    f"{len(result.refused)} of them came back empty and were not stored, "
+                    "because the day's other price calendars were not all in or were "
+                    "mostly empty too. That looks like trouble on the store's side.\n\n"
                 )
             alert(
                 f"USJ ticket prices: Snapshot {result.snapshot_date} is incomplete",
@@ -87,6 +87,7 @@ def handler(event, context):
         "complete": result.complete,
         "fetched": len(result.fetched),
         "missing": result.missing,
+        "refused": result.refused,
     }
     print(json.dumps(summary))  # One line per run in the function's log.
     return summary

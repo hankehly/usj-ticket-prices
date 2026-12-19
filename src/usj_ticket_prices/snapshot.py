@@ -20,9 +20,10 @@ CATEGORIES = ("studio-pass", "express-pass")
 
 # When the store has trouble it can answer every price calendar with a
 # successful but empty one, as it did on 2026-12-03. A day normally has one or
-# two empty calendars, for products with nothing on sale. A set of calendars
-# looks like an outage when it has at least OUTAGE_MIN_CALENDARS calendars and
-# more than OUTAGE_EMPTY_SHARE of them are empty.
+# two empty calendars, for products with nothing on sale, and which products
+# those are changes from day to day. So emptiness is judged over a whole day's
+# calendars: they look like an outage when there are at least
+# OUTAGE_MIN_CALENDARS of them and more than OUTAGE_EMPTY_SHARE are empty.
 OUTAGE_MIN_CALENDARS = 5
 OUTAGE_EMPTY_SHARE = 0.5
 
@@ -64,8 +65,9 @@ class SnapshotResult:
     snapshot_date: date
     fetched: list[str] = field(default_factory=list)
     missing: list[str] = field(default_factory=list)
-    # Price calendars fetched but not stored because together they looked
-    # like an outage. Each is also in `missing`.
+    # Empty price calendars fetched but not stored, because the day's other
+    # calendars were not all in or looked like an outage. Each is also in
+    # `missing`.
     refused: list[str] = field(default_factory=list)
 
     @property
@@ -107,8 +109,9 @@ def check_response(body: bytes) -> dict:
 
 
 def is_empty_calendar(price_calendar_body: bytes) -> bool:
-    calendar = check_response(price_calendar_body)["data"]
-    # An empty calendar may arrive as a bare list rather than an object.
+    calendar = check_response(price_calendar_body).get("data")
+    # An empty calendar may arrive as a bare list rather than an object, or
+    # with no data at all.
     return not (isinstance(calendar, dict) and calendar.get("prices"))
 
 
@@ -138,9 +141,10 @@ def take_snapshot(
     After `failure_limit` failures in a row the run stops asking the store, so
     an outage or a block is not met with dozens of further requests.
 
-    The price calendars are stored only once every one has been fetched, and
-    not at all if together they look like an outage. They are then left
-    missing, so the day's later runs ask for them again.
+    A price calendar with prices is stored as soon as it arrives. An empty one
+    is held until the end of the run, and stored only if every item of the
+    day is then in and the day's calendars do not look like an outage.
+    Otherwise it is left missing, so the day's later runs ask for it again.
 
     A caller that passes its own `result` can still see what was stored if
     the run fails part-way and never returns.
@@ -150,7 +154,8 @@ def take_snapshot(
     stored = archive.stored_items(snapshot_date)
     failures_in_a_row = 0
 
-    # Price calendars fetched by this run but not yet stored, with their fetch times.
+    # Empty price calendars fetched by this run but not yet stored, with their
+    # fetch times.
     held: dict[str, tuple[bytes, datetime]] = {}
 
     def store_item(item: str, body: bytes, fetched_at: datetime) -> None:
@@ -158,7 +163,7 @@ def take_snapshot(
             result.fetched.append(item)
         stored.add(item)
 
-    def ensure(item: str, fetch: Callable[[], bytes], *, hold: bool = False) -> bool:
+    def ensure(item: str, fetch: Callable[[], bytes], *, calendar: bool = False) -> bool:
         nonlocal failures_in_a_row
         if item in stored:
             return True
@@ -173,7 +178,7 @@ def take_snapshot(
             result.missing.append(item)
             return False
         failures_in_a_row = 0
-        if hold:
+        if calendar and is_empty_calendar(body):
             held[item] = (body, now())
         else:
             store_item(item, body, now())
@@ -194,15 +199,25 @@ def take_snapshot(
         ensure(
             price_calendar_item(product_id),
             lambda: store.price_calendar(product_id),
-            hold=True,
+            calendar=True,
         )
 
-    if looks_like_outage([body for body, _ in held.values()]):
-        result.missing.extend(held)
-        result.refused.extend(held)
-    else:
-        for item, (body, fetched_at) in held.items():
-            store_item(item, body, fetched_at)
+    if held:
+        # Judged over the whole day, counting calendars stored by earlier
+        # runs, so that a retry which fetches only a few calendars, or a run
+        # cut short by failures, cannot store an outage's empty replies.
+        def day_calendars() -> list[bytes]:
+            return [
+                held[item][0] if item in held else archive.read(snapshot_date, item)
+                for item in map(price_calendar_item, products)
+            ]
+
+        if result.missing or looks_like_outage(day_calendars()):
+            result.missing.extend(held)
+            result.refused.extend(held)
+        else:
+            for item, (body, fetched_at) in held.items():
+                store_item(item, body, fetched_at)
 
     archive.write_manifest(
         snapshot_date,
