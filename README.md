@@ -164,6 +164,13 @@ AWS sends that address a confirmation email after the first deploy. Alerts are n
 - A Snapshot is write-once. Each run fetches only what is still missing, so the later runs act as retries and normally make no requests.
 - If the Snapshot is still incomplete after the 10:00 run, one alert email is sent.
 - Requests to the store are spaced 3 seconds apart and carry a User-Agent that names this project.
+- When the store has trouble, it can answer every price calendar with a reply that says success but holds no prices, as it did on 2026-12-03. So a run stores its price calendars only after fetching all of them, and stores none if they look like an outage. Refused calendars count as missing, so the later runs ask for them again, and the alert email says why they were refused.
+
+| Price calendars this run fetched | Share of them that are empty | What the run does |
+| --- | --- | --- |
+| Fewer than 5 | Any | Stores them all. A normal day has 1 or 2 empty calendars, for products with nothing on sale |
+| 5 or more | 50% or less | Stores them all |
+| 5 or more | More than 50% | Stores none of them and lists them as missing and refused in the Snapshot's `manifest.json` |
 
 ## How the data file is built
 
@@ -174,6 +181,7 @@ AWS sends that address a confirmation email after the first deploy. Alerts are n
   aws lambda invoke --function-name <BuildDataFileFunctionName> --region ap-northeast-1 /dev/stdout
   ```
 
+- The build passes over a stored Snapshot whose 1 Day Studio Pass calendar is empty and whose price calendars, taken together, look like an outage under the table above. That day then counts as a day with no Snapshot, rather than one on which every Visit Date is Not Listed. This covers 2026-12-03, which was stored before runs refused such calendars, and nothing stored needs deleting.
 - If a build crashes, the alert address gets an email.
 - The stack's `SiteBucketName` output names the bucket the file is written to.
 
