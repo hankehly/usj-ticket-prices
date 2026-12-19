@@ -214,6 +214,77 @@ def test_a_calendar_sent_as_a_bare_empty_list_counts_as_empty():
     assert looks_like_outage([b'{"status":1,"msg":"","data":[]}'] * 5)
 
 
+def test_a_reply_with_no_data_counts_as_empty_rather_than_crashing():
+    assert looks_like_outage([b'{"status":1,"msg":""}'] * 5)
+
+
+def test_calendars_with_prices_are_stored_even_when_most_others_are_empty():
+    store, archive = FakeStore(), InMemoryArchive()
+    full = {f"price-calendar/{product_id}" for product_id in ALL_IDS[:3]}
+    store.empty = all_calendars() - full
+
+    result = take_snapshot(DAY, store, archive)
+
+    for request in full:
+        assert f"{request}.json" in archive.stored_items(DAY)
+    assert sorted(result.refused) == sorted(f"{r}.json" for r in all_calendars() - full)
+
+
+def test_empty_calendars_wait_while_the_rest_of_the_day_is_missing():
+    # A run cut short by failures must not store the few empty replies it got
+    # before the cut, since they may be the start of an outage.
+    store, archive = FakeStore(), InMemoryArchive()
+    store.empty = {f"price-calendar/{ALL_IDS[0]}"}
+    store.failing = {f"sku-list/{product_id}" for product_id in ALL_IDS[1:]}
+
+    result = take_snapshot(DAY, store, archive, failure_limit=5)
+
+    assert f"price-calendar/{ALL_IDS[0]}.json" not in archive.stored_items(DAY)
+    assert f"price-calendar/{ALL_IDS[0]}.json" in result.refused
+
+
+def test_a_retry_stores_a_truly_empty_calendar_once_the_day_is_otherwise_full():
+    store, archive = FakeStore(), InMemoryArchive()
+    last = f"price-calendar/{ALL_IDS[-1]}"
+    store.unreachable = {last}
+    take_snapshot(DAY, store, archive)
+    store.unreachable, store.empty = set(), {last}
+
+    result = take_snapshot(DAY, store, archive)
+
+    assert result.complete
+    assert archive.read(DAY, f"{last}.json") == EMPTY_CALENDAR
+
+
+def test_an_outage_that_outlasts_a_cut_short_run_is_still_refused_on_retry():
+    # The first run holds back its empty calendars because a few timed out.
+    # The retry fetches them all again, finds the whole day empty, and
+    # refuses it.
+    store, archive = FakeStore(), InMemoryArchive()
+    late = {f"price-calendar/{product_id}" for product_id in ALL_IDS[:5]}
+    store.unreachable = late
+    store.empty = all_calendars()
+    first = take_snapshot(DAY, store, archive)
+    assert first.refused  # Held because the timed-out calendars were missing.
+    store.unreachable = set()
+
+    second = take_snapshot(DAY, store, archive)
+
+    assert not any(item.startswith("price-calendar/") for item in archive.stored_items(DAY))
+    assert not second.complete
+
+
+def test_a_run_that_refuses_every_calendar_still_starts_a_build_and_does_not_alert_early():
+    store, archive, alerts = FakeStore(), InMemoryArchive(), Alerts()
+    store.empty = all_calendars()
+    builds = []
+
+    run({}, store, archive, alerts, on_new_data=lambda: builds.append(1), now=lambda: NOW)
+
+    assert builds == [1]  # The product and SKU lists were stored.
+    assert alerts.sent == []
+
+
 def test_the_final_run_alert_says_when_calendars_were_refused_as_empty():
     store, archive, alerts = FakeStore(), InMemoryArchive(), Alerts()
     store.empty = all_calendars()

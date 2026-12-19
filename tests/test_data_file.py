@@ -449,14 +449,15 @@ def store_other_calendars(archive: InMemoryArchive, snapshot_date: str, bodies: 
 
 def test_a_snapshot_stored_during_a_store_outage_is_passed_over():
     # Like 2026-12-03: every product's calendar came back empty.
-    archive = three_days()
-    store_snapshot(archive, "2026-11-18", EMPTY_CALENDAR)
-    store_other_calendars(archive, "2026-11-18", [EMPTY_CALENDAR] * 10)
+    for empty in (EMPTY_CALENDAR, b'{"status":1,"msg":"","data":[]}'):
+        archive = three_days()
+        store_snapshot(archive, "2026-11-18", empty)
+        store_other_calendars(archive, "2026-11-18", [empty] * 10)
 
-    data = built(archive)
+        data = built(archive)
 
-    assert data["latest_snapshot"]["date"] == "2026-11-17"
-    assert data == built(three_days())
+        assert data["latest_snapshot"]["date"] == "2026-11-17"
+        assert data == built(three_days())
 
 
 def test_an_empty_calendar_beside_mostly_full_ones_is_still_read_as_not_listed():
