@@ -39,6 +39,9 @@ class FakeStore:
         self.requests: list[str] = []
         self.failing: set[str] = set()
         self.unreachable: set[str] = set()
+        # Requests answered with a successful but empty price calendar, as the
+        # store did for every product on 2026-12-03.
+        self.empty: set[str] = set()
 
     def product_list(self, category: str) -> bytes:
         return self._respond(f"product-list/{category}", fixture(f"product-list-{category}.json"))
@@ -55,7 +58,13 @@ class FakeStore:
             raise TimeoutError("timed out")
         if request in self.failing:
             return fixture("error-parameter-error.json")
+        if request in self.empty:
+            return EMPTY_CALENDAR
         return body
+
+
+# The exact body the store returned for every product on 2026-12-03.
+EMPTY_CALENDAR = b'{"status":1,"msg":"","data":{"ticket_type":2,"ticket_sell_deadline":"","prices":[]}}'
 
 
 class InMemoryArchive:

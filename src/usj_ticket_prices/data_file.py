@@ -19,7 +19,12 @@ from itertools import pairwise
 from typing import Protocol
 
 from usj_ticket_prices.observations import CalendarReading, PriceObservation, read_price_calendar
-from usj_ticket_prices.snapshot import price_calendar_item, sku_list_item
+from usj_ticket_prices.snapshot import (
+    is_empty_calendar,
+    looks_like_outage,
+    price_calendar_item,
+    sku_list_item,
+)
 
 # The one price series the page charts: the 1 Day Studio Pass for an Adult.
 PRODUCT_ID = 139
@@ -107,18 +112,37 @@ def build_data_file(history: SnapshotHistory) -> bytes:
 
 
 def _readings(history: SnapshotHistory) -> list[CalendarReading]:
-    """The product's price calendar in every Snapshot that has it, oldest first."""
+    """The product's price calendar in every usable Snapshot, oldest first.
+
+    A Snapshot is passed over if it lacks the product's price calendar, or if
+    its price calendars together look like a store outage. Passing over an
+    outage leaves a day with no Snapshot, rather than a day on which every
+    Visit Date seems Not Listed.
+    """
     sku_list, price_calendar = sku_list_item(PRODUCT_ID), price_calendar_item(PRODUCT_ID)
-    return [
-        read_price_calendar(
-            snapshot_date,
-            PRODUCT_ID,
-            history.read(snapshot_date, sku_list),
-            history.read(snapshot_date, price_calendar),
+    readings = []
+    for snapshot_date in sorted(history.snapshot_dates()):
+        items = history.stored_items(snapshot_date)
+        if not {sku_list, price_calendar} <= items:
+            continue
+        calendar_body = history.read(snapshot_date, price_calendar)
+        if is_empty_calendar(calendar_body) and _stored_during_outage(
+            history, snapshot_date, items
+        ):
+            continue
+        readings.append(
+            read_price_calendar(
+                snapshot_date, PRODUCT_ID, history.read(snapshot_date, sku_list), calendar_body
+            )
         )
-        for snapshot_date in sorted(history.snapshot_dates())
-        if {sku_list, price_calendar} <= history.stored_items(snapshot_date)
-    ]
+    return readings
+
+
+def _stored_during_outage(history: SnapshotHistory, snapshot_date: date, items: set[str]) -> bool:
+    # Read only when the product's own calendar is empty, so a normal build
+    # reads two responses per Snapshot rather than every price calendar.
+    calendars = sorted(item for item in items if item.startswith("price-calendar/"))
+    return looks_like_outage([history.read(snapshot_date, item) for item in calendars])
 
 
 def _series(

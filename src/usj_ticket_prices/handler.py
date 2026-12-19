@@ -34,10 +34,18 @@ def run(
     try:
         take_snapshot(result.snapshot_date, store, archive, now=now, result=result)
         if event.get("final") and not result.complete:
+            refused = ""
+            if result.refused:
+                refused = (
+                    f"{len(result.refused)} price calendars were fetched but not stored, "
+                    "because most of them came back empty. That looks like an outage on "
+                    "the store's side.\n\n"
+                )
             alert(
                 f"USJ ticket prices: Snapshot {result.snapshot_date} is incomplete",
                 f"The Snapshot for {result.snapshot_date} (Japan time) is still missing "
-                f"{len(result.missing)} item(s) after the day's final run:\n\n"
+                f"{len(result.missing)} item(s) after the day's final run.\n\n"
+                + refused
                 + "\n".join(result.missing),
             )
     finally:

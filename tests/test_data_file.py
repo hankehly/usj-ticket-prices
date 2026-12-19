@@ -1,7 +1,15 @@
 import json
 from datetime import UTC, date, datetime
 
-from tests.fakes import ADULT, InMemoryArchive, calendar, day, fixture, store_snapshot
+from tests.fakes import (
+    ADULT,
+    EMPTY_CALENDAR,
+    InMemoryArchive,
+    calendar,
+    day,
+    fixture,
+    store_snapshot,
+)
 from usj_ticket_prices.data_file import build_data_file
 
 CHILD, SENIOR = 30832, 30833
@@ -429,6 +437,38 @@ def test_an_empty_price_calendar_makes_every_date_listed_before_not_listed():
             (entry["snapshot_date"], entry["state"]) for entry in data["histories"]["2026-11-20"]
         ] == [("2026-11-17", "available"), ("2026-11-18", "not_listed")]
         assert "2026-11-19" not in data["histories"]
+
+
+def store_other_calendars(archive: InMemoryArchive, snapshot_date: str, bodies: list[bytes]):
+    """Store price calendars of other products beside the 1 Day Studio Pass."""
+    day_ = date.fromisoformat(snapshot_date)
+    fetched_at = datetime.combine(day_, datetime.min.time(), UTC)
+    for product_id, body in enumerate(bodies, start=1000):
+        archive.write(day_, f"price-calendar/{product_id}.json", body, fetched_at)
+
+
+def test_a_snapshot_stored_during_a_store_outage_is_passed_over():
+    # Like 2026-12-03: every product's calendar came back empty.
+    archive = three_days()
+    store_snapshot(archive, "2026-11-18", EMPTY_CALENDAR)
+    store_other_calendars(archive, "2026-11-18", [EMPTY_CALENDAR] * 10)
+
+    data = built(archive)
+
+    assert data["latest_snapshot"]["date"] == "2026-11-17"
+    assert data == built(three_days())
+
+
+def test_an_empty_calendar_beside_mostly_full_ones_is_still_read_as_not_listed():
+    archive = three_days()
+    store_snapshot(archive, "2026-11-18", EMPTY_CALENDAR)
+    full = calendar(day("2026-11-18", {ADULT: 9000}))
+    store_other_calendars(archive, "2026-11-18", [full] * 9 + [EMPTY_CALENDAR])
+
+    data = built(archive)
+
+    assert data["latest_snapshot"]["date"] == "2026-11-18"
+    assert {entry["state"] for entry in data["upcoming_prices"]} == {"not_listed"}
 
 
 def test_a_visit_date_dropped_from_a_shorter_calendar_is_not_listed_until_it_returns():

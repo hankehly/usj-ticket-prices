@@ -2,11 +2,12 @@ from datetime import UTC, date, datetime
 
 import pytest
 
-from tests.fakes import FakeStore, InMemoryArchive, fixture
+from tests.fakes import EMPTY_CALENDAR, FakeStore, InMemoryArchive, fixture
 from usj_ticket_prices.handler import run
 from usj_ticket_prices.snapshot import (
     StoreError,
     check_response,
+    looks_like_outage,
     product_ids,
     snapshot_date,
     take_snapshot,
@@ -144,6 +145,83 @@ def test_the_run_stops_asking_after_repeated_failures():
     product_requests = [r for r in store.requests if not r.startswith("product-list/")]
     assert len(product_requests) == 5
     assert len(result.missing) == 2 * len(ALL_IDS)
+
+
+def all_calendars() -> set[str]:
+    return {f"price-calendar/{product_id}" for product_id in ALL_IDS}
+
+
+def test_a_run_whose_price_calendars_are_mostly_empty_stores_none_of_them():
+    store, archive = FakeStore(), InMemoryArchive()
+    store.empty = all_calendars()
+
+    result = take_snapshot(DAY, store, archive)
+
+    calendars = sorted(f"{request}.json" for request in all_calendars())
+    assert not any(item.startswith("price-calendar/") for item in archive.stored_items(DAY))
+    assert sorted(result.missing) == calendars
+    assert sorted(result.refused) == calendars
+    assert not result.complete
+    assert archive.manifests[DAY]["complete"] is False
+    assert sorted(archive.manifests[DAY]["refused"]) == calendars
+    # The product and SKU lists are still kept, so later runs agree on the products.
+    assert f"sku-list/{ALL_IDS[0]}.json" in archive.stored_items(DAY)
+
+
+def test_a_later_run_fetches_the_refused_calendars_again():
+    store, archive = FakeStore(), InMemoryArchive()
+    store.empty = all_calendars()
+    take_snapshot(DAY, store, archive)
+    store.empty = set()
+    store.requests.clear()
+
+    result = take_snapshot(DAY, store, archive)
+
+    assert sorted(store.requests) == sorted(all_calendars())
+    assert result.complete
+    assert result.refused == []
+    assert archive.read(DAY, "price-calendar/139.json") == fixture("price-calendar-139.json")
+
+
+def test_a_few_empty_price_calendars_are_stored_as_received():
+    # Normally one or two products have nothing on sale.
+    store, archive = FakeStore(), InMemoryArchive()
+    empty = {f"price-calendar/{product_id}" for product_id in ALL_IDS[:2]}
+    store.empty = empty
+
+    result = take_snapshot(DAY, store, archive)
+
+    assert result.complete
+    assert result.refused == []
+    for request in empty:
+        assert archive.read(DAY, f"{request}.json") == EMPTY_CALENDAR
+
+
+def test_exactly_half_empty_is_stored_but_one_more_is_refused():
+    calendars = [fixture("price-calendar-139.json")] * 3 + [EMPTY_CALENDAR] * 3
+    assert not looks_like_outage(calendars)
+    assert looks_like_outage(calendars + [EMPTY_CALENDAR])
+
+
+def test_too_few_calendars_never_count_as_an_outage():
+    # A retry run that fetches only the last few calendars must not refuse a
+    # product that really has nothing on sale.
+    assert not looks_like_outage([EMPTY_CALENDAR] * 4)
+    assert looks_like_outage([EMPTY_CALENDAR] * 5)
+
+
+def test_a_calendar_sent_as_a_bare_empty_list_counts_as_empty():
+    assert looks_like_outage([b'{"status":1,"msg":"","data":[]}'] * 5)
+
+
+def test_the_final_run_alert_says_when_calendars_were_refused_as_empty():
+    store, archive, alerts = FakeStore(), InMemoryArchive(), Alerts()
+    store.empty = all_calendars()
+
+    run({"final": True}, store, archive, alerts, on_new_data=lambda: None, now=lambda: NOW)
+
+    assert len(alerts.sent) == 1
+    assert "empty" in alerts.sent[0][1]
 
 
 def test_a_snapshot_belongs_to_the_japan_time_date():
